@@ -1,0 +1,82 @@
+==============================================================================
+D4 — Limpeza: sobrescrita, expiração, eviction e reescrita do AOF
+Executado em 2026-12-02 13:47:21 UTC · Redis 8.2.11
+==============================================================================
+
+--- 1. Sobrescrita: 10.000 updates na mesma chave não deixam lixo -------------
+                             MEMORY USAGE da chave     used_memory
+  antes                                        104       1,513,560
+  depois de 10.000 HSET                        104       1,513,312
+  » O valor é trocado no lugar; nada acumula na memória (compare com dead tuples no PostgreSQL).
+
+--- 2. Expiração: 8.760 leituras com TTL de 3 s, sem ninguém acessá-las -------
+   t (s)   chaves  com TTL  expired_keys   used_memory  acima da base
+     0.0    8,761    8,760             0     2,899,712      1,386,400
+     0.5    8,761    8,760             0     2,899,768      1,386,456
+     1.0    8,761    8,760             0     2,920,192      1,406,880
+     1.5    8,761    8,760             0     2,920,192      1,406,880
+     2.0    8,761    8,760             0     2,920,192      1,406,880
+     2.5    8,761    8,760             0     2,920,192      1,406,880
+     3.0    8,761    8,760             0     2,920,192      1,406,880
+     3.5        1        0         8,760     1,545,016         31,704
+  expire_cycle_cpu_milliseconds = 11 (CPU gasta pelo ciclo ativo de expiração)
+
+--- 2b. Expiração preguiçosa: a chave vencida morre quando alguém a toca ------
+  ciclo ativo desligado (DEBUG SET-ACTIVE-EXPIRE 0); TTL de 200 ms, esperamos 500 ms
+  INFO keyspace ainda conta: keys=2, expires=1
+  GET cache:preguicosa -> None  (expired_keys +1 no próprio acesso)
+  INFO keyspace agora: {'keys': 1, 'expires': 0, 'avg_ttl': 0, 'subexpiry': 0}
+
+--- 3. Eviction: maxmemory + allkeys-lru --------------------------------------
+  CONFIG SET maxmemory 3,688,744 (base 1,591,592 + 2 MiB) · policy allkeys-lru
+  maxmemory-samples = 5 (LRU aproximado: compara 5 chaves sorteadas, não todas)
+
+   inseridas   DBSIZE  evicted_keys  used_memory  quentes vivas
+       3,744    3,744             0    2,070,392        744/744
+       6,744    6,744             0    2,405,144        744/744
+      12,744   12,744             0    3,073,048        744/744
+      18,744   18,402           342    3,671,016        730/744
+      24,744   18,338         6,406    3,688,776        729/744
+      30,744   18,103        12,641    3,688,744        729/744
+      36,744   17,955        18,789    3,688,632        658/744
+
+  sobreviventes: quentes 88% · frias 48%
+  » used_memory fica colado em maxmemory: antes de cada comando de escrita o Redis despeja
+  » chaves até voltar ao limite (pode ultrapassá-lo por alguns bytes entre dois comandos).
+  » As chaves lidas com frequência quase sempre sobrevivem (LRU aproximado por amostragem).
+
+--- 3b. Mesma pressão de memória com maxmemory-policy noeviction --------------
+  HSET aceitos antes do primeiro erro: 1 (used_memory = 3,689,008 ≥ maxmemory = 3,688,744)
+  HSET mais:1 ... -> (error) command not allowed when used memory > 'maxmemory'.
+  GET continua funcionando: HGET inmet:A320:2026-01-01T00 temp -> '26.8'
+
+--- 4. Apagar um objeto grande: UNLINK devolve a memória em segundo plano -----
+  HASH historico:A320 com 200,000 campos (hashtable)
+                                   used_memory           rss frag. ratio
+  antes                             12,790,648    34,136,064        2.67
+  logo após UNLINK                  12,840,168    34,136,064        2.67
+  0,5 s depois                       1,694,280    34,267,136       20.23
+  após MEMORY PURGE                  1,718,968    25,067,520       14.58
+  UNLINK respondeu em 0.27 ms (a liberação roda na thread lazyfree)
+  » UNLINK só desliga a chave do dicionário e responde; a memória é liberada pela thread
+  » lazyfree logo depois (used_memory cai em menos de 0,5 s). O RSS (visão do SO) só cai
+  » quando o alocador jemalloc devolve as páginas (MEMORY PURGE); enquanto isso a diferença
+  » aparece em mem_fragmentation_ratio.
+
+--- 5. A 'compactação' do Redis: reescrita do AOF (BGREWRITEAOF) --------------
+  antes: 1 chave, 20.001 comandos no log
+              89 B  appendonly.aof.6.base.rdb
+       1,300,142 B  appendonly.aof.6.incr.aof
+             107 B  appendonly.aof.manifest
+       1,300,338 B  (total)
+  aof_current_size = 1,300,231 · aof_base_size = 89
+  depois do BGREWRITEAOF (154 ms, processo filho via fork):
+             177 B  appendonly.aof.7.base.rdb
+               0 B  appendonly.aof.7.incr.aof
+             107 B  appendonly.aof.manifest
+             284 B  (total)
+  aof_last_bgrewrite_status = ok · aof_last_cow_size = 950,272 B
+  redução: 1,300,338 B -> 284 B (4,579x menor)
+  » O log de comandos cresce a cada escrita, mesmo quando a chave é a mesma. A reescrita
+  » gera uma nova base (RDB do estado atual) e um incr vazio, e o manifesto troca de geração.
+  » É a única "limpeza de disco" do Redis, aqui disparada à mão (auto-aof-rewrite-percentage 0).

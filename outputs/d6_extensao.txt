@@ -1,0 +1,210 @@
+==============================================================================
+D6 — Extensão: séries temporais (e bônus: Query Engine)
+Executado em 2026-12-02 13:47:54 UTC · Redis 8.2.11
+==============================================================================
+  Dados: série sintética determinística (perfil A320, semente 320)
+
+--- 1. Criando a série e a regra de agregação (downsampling) ------------------
+A> TS.CREATE ts:A320:temp RETENTION 0 DUPLICATE_POLICY LAST LABELS estacao A320 grandeza temp uf PB
+   OK
+A> TS.CREATE ts:A320:temp:max_diaria LABELS estacao A320 grandeza temp_max_diaria uf PB
+   OK
+A> TS.CREATERULE ts:A320:temp ts:A320:temp:max_diaria AGGREGATION max 86400000
+   OK
+A> TS.CREATE ts:A320:umid LABELS estacao A320 grandeza umid uf PB
+   OK
+A> TYPE ts:A320:temp
+   "TSDB-TYPE"
+
+--- 2. Carregando 1 ano de leituras horárias (TS.MADD em lotes) ---------------
+  8,760 amostras x 2 séries em 124 ms
+  TS.INFO ts:A320:temp:
+    totalSamples     = 8760
+    memoryUsage      = 63064
+    chunkCount       = 13
+    chunkSize        = 4096
+    chunkType        = compressed
+    duplicatePolicy  = last
+    firstTimestamp   = 1767225600000
+    lastTimestamp    = 1798758000000
+    rules            = [['ts:A320:temp:max_diaria', 86400000, 'MAX', 0]]
+
+  8,760 amostras ocupam 63,064 B = 7.20 B/amostra (cru seriam 16 B: timestamp int64 + double)
+  (memoryUsage conta os chunks de 4 KiB inteiros; o último ainda tem espaço livre)
+  compressão (delta-of-delta nos timestamps, XOR nos valores): 2.2x
+  temp + umid de 1 ano em 2 séries = 78,188 B; os mesmos dados como 8.760 HASHes (D5) ocupavam 1,214,656 B de RAM -> 16x mais
+
+  TS.INFO ts:A320:temp DEBUG -> Chunks (os 3 primeiros e o último):
+    chunk  0: 2026-01-01 00h -> 2026-01-29 01h    674 amostras   4096 B  6.08 B/amostra
+    chunk  1: 2026-01-29 02h -> 2026-02-26 17h    688 amostras   4096 B  5.95 B/amostra
+    chunk  2: 2026-02-26 18h -> 2026-03-27 18h    697 amostras   4096 B  5.88 B/amostra
+    ...
+    chunk 12: 2026-12-06 15h -> 2026-12-31 23h    609 amostras   4096 B  6.73 B/amostra
+
+--- 3. Consultas sobre a série (o 'índice' é a própria ordem temporal dos chunks) ---
+A> TS.RANGE ts:A320:temp 1794466800000 1794477600000
+   1) 1) (integer) 1794466800000
+      2) "23.4"
+   2) 1) (integer) 1794470400000
+      2) "23.7"
+   3) 1) (integer) 1794474000000
+      2) "24.3"
+   4) 1) (integer) 1794477600000
+      2) "27.9"
+A> TS.RANGE ts:A320:temp 1793872800000 1794477600000 AGGREGATION avg 86400000
+   1) 1) (integer) 1793836800000       # média diária, última semana
+      2) "27.685714285714287"
+   2) 1) (integer) 1793923200000
+      2) "26.162500000000005"
+   3) 1) (integer) 1794009600000
+      2) "26.441666666666666"
+   4) 1) (integer) 1794096000000
+      2) "26.333333333333332"
+   5) 1) (integer) 1794182400000
+      2) "26.154166666666665"
+   6) 1) (integer) 1794268800000
+      2) "26.479166666666668"
+   7) 1) (integer) 1794355200000
+      2) "26.3625"
+   8) 1) (integer) 1794441600000
+      2) "24.79090909090909"
+A> TS.RANGE ts:A320:temp:max_diaria 1794218400000 1794477600000
+   1) 1) (integer) 1794268800000       # regra pré-calculada
+      2) "30"
+   2) 1) (integer) 1794355200000
+      2) "30"
+   3) 1) (integer) 1794441600000
+      2) "29.7"
+A> TS.MRANGE 1794391200000 1794477600000 AGGREGATION max 86400000 FILTER uf=PB GROUPBY grandeza REDUCE max
+   1) 1) "grandeza=temp"               # índice de labels
+      2) (empty array)
+      3) 1) 1) (integer) 1794355200000
+            2) "30"
+         2) 1) (integer) 1794441600000
+            2) "27.9"
+   2) 1) "grandeza=temp_max_diaria"
+      2) (empty array)
+      3) 1) 1) (integer) 1794441600000
+            2) "29.7"
+   3) 1) "grandeza=umid"
+      2) (empty array)
+      3) 1) 1) (integer) 1794355200000
+            2) "83"
+         2) 1) (integer) 1794441600000
+            2) "87"
+A> TS.QUERYINDEX estacao=A320
+   1) "ts:A320:temp"
+   2) "ts:A320:temp:max_diaria"
+   3) "ts:A320:umid"
+
+--- 4. Grave e busque imediatamente (escritor A, leitor B em outra conexão) ---
+A> TS.ADD ts:A320:temp 1826013600000 27.9
+   (integer) 1826013600000
+B> TS.GET ts:A320:temp
+   1) (integer) 1826013600000          # B já vê a amostra
+   2) "27.9"
+B> TS.RANGE ts:A320:temp 1826013600000 1826013600000
+   1) 1) (integer) 1826013600000
+      2) "27.9"
+  1000 rodadas de TS.ADD (A) seguido de TS.RANGE no mesmo timestamp (B): 1000/1000 visíveis na leitura seguinte
+
+  Nova série criada com labels, consultada pelo índice de labels logo em seguida:
+A> TS.ADD ts:A321:temp 1826013600000 25.1 LABELS estacao A321 grandeza temp uf PB
+   (integer) 1826013600000
+B> TS.QUERYINDEX grandeza=temp
+   1) "ts:A320:temp"                   # A321 já está no índice
+   2) "ts:A321:temp"
+
+--- 5. A regra de agregação só escreve quando o bucket fecha ------------------
+A> TS.ADD ts:A320:temp 1826186400000 31.0
+   (integer) 1826186400000             # 10h do dia novo
+A> TS.ADD ts:A320:temp 1826200800000 33.5
+   (integer) 1826200800000             # 14h do dia novo
+B> TS.RANGE ts:A320:temp:max_diaria 1826150400000 1826150400000
+   (empty array)                       # bucket do dia ainda aberto
+A> TS.ADD ts:A320:temp 1826240400000 26.0
+   (integer) 1826240400000             # 1ª amostra do dia seguinte
+B> TS.RANGE ts:A320:temp:max_diaria 1826150400000 1826150400000
+   1) 1) (integer) 1826150400000       # agora o máximo aparece
+      2) "33.5"
+  » A série bruta e o índice de labels são atualizados de forma síncrona, dentro do próprio
+  » comando de escrita (o atendente único não responde antes de terminar). A série compactada
+  » também é escrita pela thread principal, mas só quando o bucket de 24 h fecha.
+
+--- 6. 27.9 e 28.4 no mesmo timestamp: DUPLICATE_POLICY em vez de versões -----
+  [BLOCK]
+A> TS.ADD ts:dup:block 1794477600000 28.4
+   (error) TSDB: Error at upsert, update is not supported when DUPLICATE_POLICY is set to BLOCK mode
+A> TS.GET ts:dup:block
+   1) (integer) 1794477600000
+   2) "27.9"
+  [LAST]
+A> TS.ADD ts:dup:last 1794477600000 28.4
+   (integer) 1794477600000
+A> TS.GET ts:dup:last
+   1) (integer) 1794477600000
+   2) "28.4"
+  [MAX]
+A> TS.ADD ts:dup:max 1794477600000 28.4
+   (integer) 1794477600000
+A> TS.GET ts:dup:max
+   1) (integer) 1794477600000
+   2) "28.4"
+  [MIN]
+A> TS.ADD ts:dup:min 1794477600000 28.4
+   (integer) 1794477600000
+A> TS.GET ts:dup:min
+   1) (integer) 1794477600000
+   2) "27.9"
+  [FIRST]
+A> TS.ADD ts:dup:first 1794477600000 28.4
+   (integer) 1794477600000
+A> TS.GET ts:dup:first
+   1) (integer) 1794477600000
+   2) "27.9"
+  » Também aqui não há versões: a amostra é substituída (ou a escrita recusada) dentro do chunk.
+
+--- 7. Onde mora o 'índice' ---------------------------------------------------
+  MEMORY USAGE ts:A320:temp = 67,760 B · used_memory total = 1,568,840 B
+  INFO keyspace = {'keys': 9, 'expires': 0, 'avg_ttl': 0, 'subexpiry': 0}
+  comandos no incr.aof desta demonstração: {'SELECT': 1, 'TS.CREATE': 8, 'TS.CREATERULE': 1, 'TS.MADD': 18, 'TS.ADD': 1014}
+  após BGREWRITEAOF (base.rdb = 52,377 B) a chave ts:A320:temp está no offset 13414:
+    00003464  07 0c 74 73 3a 41 33 32 30 3a 74 65 6d 70 81 4d  |..ts:A320:temp.M|
+    00003474  20 c1 f9 36 0f 10 08 05 0c 74                    | ..6.....t|
+  byte de tipo = 7 (RDB_TYPE_MODULE_2) + id de 64 bits do módulo: o RDB delega a serialização ao módulo de time series (chunks já comprimidos)
+  » Não existe um índice separado do dado. A série É a estrutura de acesso: uma lista ordenada
+  » de chunks comprimidos na RAM, dentro do valor da chave. Busca por tempo = localizar o chunk e
+  » descomprimir. As labels ficam num índice invertido em memória do módulo (label=valor -> chaves),
+  » mantido a cada TS.CREATE/TS.ADD com LABELS. No disco, só o AOF (comandos TS.*) e o RDB.
+
+--- Bônus. Query Engine: índice secundário sobre os HASHes (seção 09) ---------
+A> FT.CREATE idx:leituras ON HASH PREFIX 1 inmet: SCHEMA estacao TAG temp NUMERIC SORTABLE umid NUMERIC
+   OK
+  indexação inicial (varredura em background das 8,760 chaves): 310 ms, num_docs = 8760
+B> FT.SEARCH idx:leituras @temp:[30.5 +inf] SORTBY temp DESC LIMIT 0 2 RETURN 2 ts temp
+   1) (integer) 301                    # as 2 horas mais quentes
+   2) "inmet:A320:2026-03-24T17"
+   3) 1) "temp"
+      2) "31.7"
+      3) "ts"
+      4) "2026-03-24T17:00"
+   4) "inmet:A320:2026-03-23T17"
+   5) 1) "temp"
+      2) "31.6"
+      3) "ts"
+      4) "2026-03-23T17:00"
+A> HSET inmet:A320:2027-01-01T15 estacao A320 ts 2027-01-01T15:00 temp 41.7 umid 30
+   (integer) 4
+B> FT.SEARCH idx:leituras @temp:[41 +inf] RETURN 1 temp
+   1) (integer) 1                      # achou logo após o HSET
+   2) "inmet:A320:2027-01-01T15"
+   3) 1) "temp"
+      2) "41.7"
+A> HDEL inmet:A320:2027-01-01T15 temp
+   (integer) 1
+B> FT.SEARCH idx:leituras @temp:[41 +inf]
+   1) (integer) 0                      # e some logo após o HDEL
+  FT.INFO: inverted_sz_mb = 0.12261199951171875, total_index_memory_sz_mb = 1.6413192749023438
+  » O índice do Query Engine também mora na RAM, fora do keyspace, e é atualizado de forma síncrona
+  » a cada HSET/HDEL de chaves com o prefixo. Só a carga inicial de chaves já existentes é feita
+  » em background. Em cluster, cada shard indexa apenas as suas chaves.

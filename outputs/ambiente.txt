@@ -1,0 +1,6 @@
+Ambiente de execução
+  Redis ............ 8.2.11 (Linux 6.6.87.2-microsoft-standard-WSL2 x86_64, 64 bits, alocador jemalloc-5.3.0, io-threads 1)
+  Módulos .......... timeseries 80214, bf 80216, search 80213, vectorset 1, ReJSON 80209
+  Docker Engine .... 29.4.1 (linux/amd64, kernel 6.6.87.2-microsoft-standard-WSL2)
+  Runner ........... Python 3.12.16
+  Dados ............ série sintética determinística (perfil A320, semente 320)

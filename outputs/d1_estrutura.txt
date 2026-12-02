@@ -1,0 +1,122 @@
+==============================================================================
+D1 — Estrutura física: onde mora a leitura A320 10h = 27.9
+Executado em 2026-12-02 13:47:03 UTC · Redis 8.2.11
+==============================================================================
+
+--- 1. Gravando a leitura da aula como HASH -----------------------------------
+A> FLUSHALL
+   OK
+A> BGREWRITEAOF
+   "Background append only file rewriting started" # AOF limpo: só o que vier daqui
+A> HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+   (integer) 3
+A> TYPE inmet:A320:2026-11-12T10
+   "hash"
+A> OBJECT ENCODING inmet:A320:2026-11-12T10
+   "listpack"                          # hash pequeno = listpack
+A> MEMORY USAGE inmet:A320:2026-11-12T10
+   (integer) 104                       # bytes alocados p/ chave+valor
+A> DEBUG OBJECT inmet:A320:2026-11-12T10
+   "Value at:0x7cf17d6271c0 refcount:1 encoding:listpack serializedlength:57 lru:1057111 lru_seconds_idle:0"
+A> CONFIG GET hash-max-listpack-*
+   1) "hash-max-listpack-value"
+   2) "64"
+   3) "hash-max-listpack-entries"
+   4) "128"
+
+--- 2. Os bytes do valor (comando DUMP = serialização RDB do objeto) ----------
+  DUMP retornou 68 B:
+    00000000  10 38 38 00 00 00 06 00 87 65 73 74 61 63 61 6f  |.88......estacao|
+    00000010  08 84 41 33 32 30 05 82 74 73 03 90 32 30 32 36  |..A320..ts..2026|
+    00000020  2d 31 31 2d 31 32 54 31 30 3a 30 30 11 84 74 65  |-11-12T10:00..te|
+    00000030  6d 70 05 84 32 37 2e 39 05 ff 0c 00 aa 85 f0 f1  |mp..27.9........|
+    00000040  d3 7c d7 5a                                      |.|.Z|
+
+  byte 0      = 16 -> RDB_TYPE_HASH_LISTPACK
+  em seguida  = string crua de 56 B (o listpack inteiro)
+  10 B finais = versão RDB 12 + CRC64 aa85f0f1d37cd75a
+
+  Listpack decodificado entrada a entrada:
+    cabeçalho: 38 00 00 00 = total 56 B | 06 00 = 6 elementos
+     off  bytes (hex)                              valor                codificação
+       6  87 65 73 74 61 63 61 6f 08               'estacao'            string 6 bits (10xxxxxx), 7 B + backlen 1 B
+      15  84 41 33 32 30 05                        'A320'               string 6 bits (10xxxxxx), 4 B + backlen 1 B
+      21  82 74 73 03                              'ts'                 string 6 bits (10xxxxxx), 2 B + backlen 1 B
+      25  90 32 30 32 36 2d 31 31 2d 31 32 54  ... '2026-11-12T10:00'   string 6 bits (10xxxxxx), 16 B + backlen 1 B
+      43  84 74 65 6d 70 05                        'temp'               string 6 bits (10xxxxxx), 4 B + backlen 1 B
+      49  84 32 37 2e 39 05                        '27.9'               string 6 bits (10xxxxxx), 4 B + backlen 1 B  <==
+      55  ff                                                            terminador (EOF)
+  » A temperatura 27.9 ocupa 6 bytes: 84 32 37 2e 39 05
+  » (1 B de codificação '10000100' = string de 4 B,
+  » 4 B ASCII '27.9', 1 B de backlen para percorrer a lista de trás para frente).
+  » Campos e valores ficam alternados (campo, valor, campo, valor...) num único bloco
+  » contíguo de 56 B: não há ponteiros nem tabela hash ainda.
+
+--- 3. Mesmo campo, valor inteiro: o listpack muda a codificação --------------
+    cabeçalho: 0f 00 00 00 = total 15 B | 02 00 = 2 elementos
+     off  bytes (hex)                              valor                codificação
+       6  84 74 65 6d 70 05                        'temp'               string 6 bits (10xxxxxx), 4 B + backlen 1 B
+      12  1c 01                                    28                   inteiro 7 bits (0xxxxxxx) + backlen 1 B  <==
+      14  ff                                                            terminador (EOF)
+  » '28' é guardado como inteiro de 7 bits em 1 byte (0x1c), não como texto.
+  » '27.9' não é inteiro, por isso vira string. A codificação é escolhida por valor.
+
+--- 4. Codificação adaptativa: ultrapassando hash-max-listpack-entries (128) ---
+  128 campos -> OBJECT ENCODING = listpack   MEMORY USAGE =   1832 B (14.3 B/campo)
+  129 campos -> OBJECT ENCODING = hashtable  MEMORY USAGE =   7304 B (56.6 B/campo)
+  salto de memória ao converter: 3.99x
+  valor de 64 B -> listpack;  valor de 65 B -> hashtable  (hash-max-listpack-value = 64)
+  depois de apagar até sobrar 4 campos -> hashtable  (a conversão não é desfeita em memória)
+  após DEBUG RELOAD (salva e recarrega o RDB) -> listpack  (ao carregar, o Redis reavalia o limiar)
+
+--- 5. Strings: as três codificações do tipo mais simples ---------------------
+  demo:s:int     valor de  2 B -> OBJECT ENCODING = int     MEMORY USAGE = 32 B
+  demo:s:embstr  valor de  4 B -> OBJECT ENCODING = embstr  MEMORY USAGE = 40 B
+  demo:s:raw     valor de 51 B -> OBJECT ENCODING = raw     MEMORY USAGE = 88 B
+  » int: o número cabe no próprio ponteiro; embstr (<= 44 B): objeto e texto numa única alocação; raw: duas alocações.
+
+--- 6. Dicionário global (keyspace) e onde a chave mora -----------------------
+  DBSIZE = 1  ·  INFO keyspace = {'db0': {'keys': 1, 'expires': 0, 'avg_ttl': 0, 'subexpiry': 0}}
+A> CLUSTER KEYSLOT inmet:A320:2026-11-12T10
+   (error) This instance has cluster support disabled
+  Instância standalone: CLUSTER KEYSLOT não está disponível (This instance has cluster support disabled).
+  Calculando como o cluster faria, CRC16-XMODEM(chave) mod 16384 = 2643:
+  num Redis Cluster esta leitura moraria na gaveta (hash slot) 2643.
+  Com hash tag, 'inmet:{A320}:...' -> slot 4473 para todas as leituras da estação.
+
+--- 7. No disco (1): o snapshot RDB (dump.rdb) --------------------------------
+  SAVE -> /data/dump.rdb com 177 B; cabeçalho: REDIS0012
+  a chave aparece no offset 87; registro completo ocupa bytes 85..167 (83 B):
+    00000055  10 18 69 6e 6d 65 74 3a 41 33 32 30 3a 32 30 32  |..inmet:A320:202|
+    00000065  36 2d 31 31 2d 31 32 54 31 30 38 38 00 00 00 06  |6-11-12T1088....|
+    00000075  00 87 65 73 74 61 63 61 6f 08 84 41 33 32 30 05  |..estacao..A320.|
+    00000085  82 74 73 03 90 32 30 32 36 2d 31 31 2d 31 32 54  |.ts..2026-11-12T|
+    00000095  31 30 3a 30 30 11 84 74 65 6d 70 05 84 32 37 2e  |10:00..temp..27.|
+    000000a5  39 05 ff                                         |9..|
+  byte 85 = 16 (HASH_LISTPACK); byte 86 = 24 (tamanho da chave); valor = string crua de 56 B
+  listpack no disco é idêntico ao da memória (DUMP)? True
+  redis-check-rdb /data/dump.rdb:
+    [offset 0] Checking RDB file /data/dump.rdb
+    [offset 27] AUX FIELD redis-ver = '8.2.11'
+    [offset 41] AUX FIELD redis-bits = '64'
+    [offset 53] AUX FIELD ctime = '1796219223'
+    [offset 68] AUX FIELD used-mem = '1516144'
+    [offset 80] AUX FIELD aof-base = '0'
+    [offset 82] Selecting DB ID 0
+    [offset 177] Checksum OK
+    [offset 177] \o/ RDB looks OK! \o/
+    [info] 1 keys read
+    [info] 0 expires
+    [info] 0 already expired
+    [info] 0 subexpires
+
+--- 8. No disco (2): o AOF guarda o comando, não o objeto ---------------------
+  appendonlydir/
+              89 B  appendonly.aof.2.base.rdb
+           9,053 B  appendonly.aof.2.incr.aof
+             102 B  appendonly.aof.manifest
+           9,244 B  (total)
+  appendonly.aof.2.incr.aof: 138 comandos; os que tocam a chave da aula:
+    HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+  trecho bruto (formato RESP):
+    *8\r\n $4\r\n HSET\r\n $24\r\n inmet:A320:2026-11-12T10\r\n $7\r\n estacao\r\n $4\r\n A320\r\n $2\r\n ts\r\n $16\r\n 2026-11-12T10:00\r\n $4\r\n temp\r\n $4\r\n 27.9\r\n *4\r\n $4\r\n H

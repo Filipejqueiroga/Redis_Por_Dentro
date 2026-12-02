@@ -1,0 +1,102 @@
+==============================================================================
+D3 — Concorrência e versões: o atendente único
+Executado em 2026-12-02 13:47:15 UTC · Redis 8.2.11
+==============================================================================
+
+--- 1. Sessões A e B, A atualiza dentro de MULTI/EXEC -------------------------
+A> HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+   (integer) 3
+A> OBJECT ENCODING inmet:A320:2026-11-12T10
+   "listpack"
+A> MULTI
+   OK
+A> HSET inmet:A320:2026-11-12T10 temp 28.4
+   QUEUED                              # só enfileirado na conexão de A
+B> HGET inmet:A320:2026-11-12T10 temp
+   "27.9"                              # nada foi aplicado ainda
+A> EXEC
+   1) (integer) 0                      # 0 = campo existente sobrescrito
+B> HGET inmet:A320:2026-11-12T10 temp
+   "28.4"                              # B vê o valor novo na hora
+
+--- 2. Dois escritores com WATCH (controle otimista) --------------------------
+A> HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+   (integer) 0
+B> WATCH inmet:A320:2026-11-12T10
+   OK                                  # 'me avise se alguém mexer'
+B> HGET inmet:A320:2026-11-12T10 temp
+   "27.9"
+A> HSET inmet:A320:2026-11-12T10 temp 28.4
+   (integer) 0                         # A escreve no meio
+B> MULTI
+   OK
+B> HSET inmet:A320:2026-11-12T10 temp 30.0
+   QUEUED                              # B tenta sobrescrever
+B> EXEC
+   (nil)                               # transação de B descartada
+B> HGET inmet:A320:2026-11-12T10 temp
+   "28.4"                              # B relê e decide de novo
+
+--- 3. Dois escritores sem WATCH: vale o último (lost update) -----------------
+A> HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+   (integer) 0
+A> HGET inmet:A320:2026-11-12T10 temp
+   "27.9"                              # A lê 27.9
+B> HGET inmet:A320:2026-11-12T10 temp
+   "27.9"                              # B também lê 27.9
+A> HSET inmet:A320:2026-11-12T10 temp 28.4
+   (integer) 0                         # A corrige para 28.4
+B> HSET inmet:A320:2026-11-12T10 temp 30.0
+   (integer) 0                         # B grava sem saber de A
+A> HGET inmet:A320:2026-11-12T10 temp
+   "30.0"                              # a correção de A sumiu
+
+--- 4. Corrida de leitura-modificação-escrita com 2 clientes reais (threads) ---
+  HGET + HSET (no cliente)   2 clientes x 2000 incrementos -> n =  2311 (esperado 4000, perdidos 1689) em 1.33 s
+  HINCRBY (no servidor)      2 clientes x 2000 incrementos -> n =  4000 (esperado 4000, perdidos 0) em 0.62 s
+  » Cada comando é atômico, mas a sequência HGET -> (cliente soma) -> HSET não é:
+  » o atendente intercala comandos de clientes diferentes. A solução no Redis não é
+  » um lock nem uma versão, e sim mandar a operação inteira para o servidor
+  » (HINCRBY, MULTI/EXEC com WATCH, script Lua ou Function).
+
+--- 5. O atendente único: um comando lento bloqueia todos os clientes ---------
+  PING sozinho .............................     0.53 ms
+  PING de B enquanto A roda um script de ~1,5 s  1204.02 ms
+  SLOWLOG GET 1 -> 1401 ms: EVAL local i = 0; while i < tonumber(ARGV[1]) do i = i + 1 e...
+  » B não conseguiu nem um PING enquanto o script de A rodava: um só atendente executa
+  » os comandos. Por isso KEYS *, scripts longos ou HGETALL de hashes enormes travam
+  » o servidor inteiro. Em troca, não há locks nem versões, e cada comando é atômico.
+
+--- 6. Onde está a versão antiga (27.9)? --------------------------------------
+A> HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+   (integer) 0
+A> HSET inmet:A320:2026-11-12T10 temp 28.4
+   (integer) 0
+A> HSET inmet:A320:2026-11-12T10 umid 81
+   (integer) 1
+  (B tentou HSET temp 30.0 com WATCH e EXEC abortado, fora da tela)
+
+  Na memória: DUMP da chave contém '27.9'? False; contém '28.4'? True
+  Só existe uma versão do valor, mutada no próprio listpack.
+
+  No disco, appendonly.aof.4.incr.aof (o que o log tem sobre a chave):
+    HSET inmet:A320:2026-11-12T10 estacao A320 ts 2026-11-12T10:00 temp 27.9
+    HSET inmet:A320:2026-11-12T10 temp 28.4
+    HSET inmet:A320:2026-11-12T10 umid 81
+  O EXEC abortado de B (30.0) não aparece: só entra no log o que foi aplicado.
+  O 27.9 aparece apenas como o comando que o criou, que nenhuma consulta lê.
+  appendonlydir/ antes do BGREWRITEAOF:
+             210 B  appendonly.aof.4.base.rdb
+             270 B  appendonly.aof.4.incr.aof
+             107 B  appendonly.aof.manifest
+             587 B  (total)
+  appendonlydir/ depois do BGREWRITEAOF:
+             219 B  appendonly.aof.5.base.rdb
+               0 B  appendonly.aof.5.incr.aof
+             107 B  appendonly.aof.manifest
+             326 B  (total)
+  base.rdb nova contém '27.9'? False; contém '28.4'? True
+  » Depois da reescrita o histórico desaparece do disco também: o base.rdb é a foto do
+  » estado atual. Não existe versão antiga para limpar (não há VACUUM), porque ela nunca
+  » foi guardada. O "snapshot" que B teria no PostgreSQL ou no MongoDB não existe aqui:
+  » cada leitura vê o quadro branco naquele instante.

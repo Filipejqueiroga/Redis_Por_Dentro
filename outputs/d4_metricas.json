@@ -1,0 +1,187 @@
+{
+  "sobrescrita": {
+    "chave_antes": 104,
+    "chave_depois": 104,
+    "used_antes": 1513560,
+    "used_depois": 1513312
+  },
+  "expiracao": [
+    {
+      "t": 0.0,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2899712
+    },
+    {
+      "t": 0.5,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2899768
+    },
+    {
+      "t": 1.0,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2920192
+    },
+    {
+      "t": 1.5,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2920192
+    },
+    {
+      "t": 2.0,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2920192
+    },
+    {
+      "t": 2.5,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2920192
+    },
+    {
+      "t": 3.0,
+      "chaves": 8761,
+      "expires": 8760,
+      "expired_keys": 0,
+      "used_memory": 2920192
+    },
+    {
+      "t": 3.5,
+      "chaves": 1,
+      "expires": 0,
+      "expired_keys": 8760,
+      "used_memory": 1545016
+    }
+  ],
+  "eviction": [
+    {
+      "inseridas": 3744,
+      "dbsize": 3744,
+      "evicted": 0,
+      "used_memory": 2070392,
+      "quentes_vivas": 744
+    },
+    {
+      "inseridas": 6744,
+      "dbsize": 6744,
+      "evicted": 0,
+      "used_memory": 2405144,
+      "quentes_vivas": 744
+    },
+    {
+      "inseridas": 9744,
+      "dbsize": 9744,
+      "evicted": 0,
+      "used_memory": 2761400,
+      "quentes_vivas": 744
+    },
+    {
+      "inseridas": 12744,
+      "dbsize": 12744,
+      "evicted": 0,
+      "used_memory": 3073048,
+      "quentes_vivas": 744
+    },
+    {
+      "inseridas": 15744,
+      "dbsize": 15744,
+      "evicted": 0,
+      "used_memory": 3385784,
+      "quentes_vivas": 744
+    },
+    {
+      "inseridas": 18744,
+      "dbsize": 18402,
+      "evicted": 342,
+      "used_memory": 3671016,
+      "quentes_vivas": 730
+    },
+    {
+      "inseridas": 21744,
+      "dbsize": 18442,
+      "evicted": 3302,
+      "used_memory": 3688744,
+      "quentes_vivas": 729
+    },
+    {
+      "inseridas": 24744,
+      "dbsize": 18338,
+      "evicted": 6406,
+      "used_memory": 3688776,
+      "quentes_vivas": 729
+    },
+    {
+      "inseridas": 27744,
+      "dbsize": 18219,
+      "evicted": 9525,
+      "used_memory": 3688744,
+      "quentes_vivas": 729
+    },
+    {
+      "inseridas": 30744,
+      "dbsize": 18103,
+      "evicted": 12641,
+      "used_memory": 3688744,
+      "quentes_vivas": 729
+    },
+    {
+      "inseridas": 33744,
+      "dbsize": 18008,
+      "evicted": 15736,
+      "used_memory": 3688744,
+      "quentes_vivas": 709
+    },
+    {
+      "inseridas": 36744,
+      "dbsize": 17955,
+      "evicted": 18789,
+      "used_memory": 3688632,
+      "quentes_vivas": 658
+    }
+  ],
+  "eviction_resumo": {
+    "maxmemory": 3688744,
+    "quentes": 0.8844086021505376,
+    "frias": 0.48047222222222224
+  },
+  "unlink": {
+    "antes": {
+      "used_memory": 12790648,
+      "used_memory_rss": 34136064,
+      "mem_fragmentation_ratio": 2.67,
+      "lazyfree_pending_objects": 0
+    },
+    "apos": {
+      "used_memory": 12840168,
+      "used_memory_rss": 34136064,
+      "mem_fragmentation_ratio": 2.67,
+      "lazyfree_pending_objects": 1
+    },
+    "apos_05s": {
+      "used_memory": 1694280,
+      "used_memory_rss": 34267136,
+      "mem_fragmentation_ratio": 20.23,
+      "lazyfree_pending_objects": 0
+    },
+    "apos_purge": {
+      "used_memory": 1718968,
+      "used_memory_rss": 25067520,
+      "mem_fragmentation_ratio": 14.58,
+      "lazyfree_pending_objects": 0
+    }
+  },
+  "aof_rewrite": {
+    "antes": 1300338,
+    "depois": 284
+  }
+}

@@ -1,0 +1,95 @@
+==============================================================================
+D2 — Escrita e durabilidade: AOF, kill -9 e recuperação
+Executado em 2026-12-02 13:47:03 UTC · Redis 8.2.11
+==============================================================================
+  Dados: série sintética determinística (perfil A320, semente 320)
+
+--- A1. Configuração de durabilidade do servidor principal --------------------
+  appendonly             = 'yes'
+  appendfsync            = 'everysec'
+  aof-use-rdb-preamble   = 'yes'
+  save                   = ''
+
+  Ponto de partida (FLUSHALL + BGREWRITEAOF):
+  appendonlydir/
+              89 B  appendonly.aof.3.base.rdb
+               0 B  appendonly.aof.3.incr.aof
+             104 B  appendonly.aof.manifest
+             193 B  (total)
+
+  appendonly.aof.manifest:
+    file appendonly.aof.3.base.rdb seq 3 type b
+    file appendonly.aof.3.incr.aof seq 3 type i startoffset 139
+
+--- A2. O log crescendo: 3 lotes de 2.000 leituras horárias (HSET) ------------
+  lote     chaves   incr.aof (B)  aof_current_size  B por HSET
+  1         2,000        276,023           276,112       138.0
+  2         4,000        552,023           552,112       138.0
+  3         6,000        828,024           828,113       138.0
+  último comando no fim do incr.aof: HSET inmet:A320:2026-09-07T23 estacao A320 ts 2026-09-07T23:00 temp 27.1 umid 74
+
+--- A3. kill -9 logo depois de uma escrita confirmada -------------------------
+  DBSIZE antes do kill = 6,501 (inclui uma rajada de 500 HSET e um marcador)
+  docker kill -s SIGKILL rpd-redis concluído 594 ms depois da última resposta (dentro da janela de 1 s do fsync)
+  estado do contêiner: exited, exit code 137 (137 = 128 + 9, morto por SIGKILL)
+  appendonlydir/ com o servidor morto:
+              89 B  appendonly.aof.3.base.rdb
+         853,399 B  appendonly.aof.3.incr.aof
+             104 B  appendonly.aof.manifest
+         853,592 B  (total)
+
+  Servidor reiniciado. Log de inicialização (recuperação):
+    Configuration loaded
+    Reading RDB base file on AOF loading...
+    Loading RDB produced by version 8.2.11
+    RDB age 6 seconds
+    RDB memory usage when created 1.46 Mb
+    RDB is base AOF
+    Done loading RDB, keys loaded: 0, keys expired: 0.
+    DB loaded from base file appendonly.aof.3.base.rdb: 0.007 seconds
+    DB loaded from incr file appendonly.aof.3.incr.aof: 0.019 seconds
+    DB loaded from append only file: 0.026 seconds
+    Opening AOF incr file appendonly.aof.3.incr.aof on server start
+    Ready to accept connections tcp
+
+  DBSIZE depois = 6,501  ·  perdidas = 0
+  GET marcador:ultima_escrita -> 'gravado-imediatamente-antes-do-kill'
+  HGET inmet:A320:2026-09-07T23 temp -> '27.1' (esperado 27.1)
+  » Nenhuma escrita confirmada foi perdida. Com appendfsync everysec o Redis chama write()
+  » no AOF antes de responder ao cliente (beforeSleep), e só o fsync() é feito a cada 1 s.
+  » Um kill -9 mata o processo, mas os bytes já estão no page cache do kernel.
+  » A janela de até ~1 s de perda vale para queda do SO ou de energia, não para kill -9.
+
+--- B1. Escrita rasgada: AOF cortado no meio do último comando ----------------
+  servidor morto; appendonly.aof.3.incr.aof: 853,495 B -> truncate -s -20 -> 853,475 B
+  redis-check-aof (sem --fix) com o servidor parado:
+    BASE AOF appendonly.aof.3.base.rdb is valid
+    Start to check INCR files.
+    0x           d05d5: Expected to read 34 bytes, got 14 bytes
+    AOF analyzed: filename=appendonly.aof.3.incr.aof, size=853475, ok_up_to=853422, ok_up_to_line=130524, diff=53
+    AOF appendonly.aof.3.incr.aof is not valid. Use the --fix option to try fixing it.
+    exit=1
+  ao subir (aof-load-truncated yes, o padrão):
+    Reading RDB base file on AOF loading...
+    RDB is base AOF
+    DB loaded from base file appendonly.aof.3.base.rdb: 0.000 seconds
+    !!! Warning: short read while loading the AOF file appendonly.aof.3.incr.aof!!!
+    !!! Truncating the AOF appendonly.aof.3.incr.aof at offset 853422 !!!
+    AOF appendonly.aof.3.incr.aof loaded anyway because aof-load-truncated is enabled
+    DB loaded from incr file appendonly.aof.3.incr.aof: 0.028 seconds
+    DB loaded from append only file: 0.028 seconds
+    Opening AOF incr file appendonly.aof.3.incr.aof on server start
+  DBSIZE: 6,502 antes -> 6,501 depois; GET ultimo:comando -> None
+  » O Redis descarta só o comando incompleto no fim do log e carrega o resto. Um comando
+  » no AOF é a unidade atômica de recuperação: entra inteiro ou não entra.
+
+--- C1. Contraste: servidor só com RDB (appendonly no) ------------------------
+  appendonly = 'no'
+  save       = ''
+  5.000 leituras + SAVE (a 'foto'): dump.rdb = 460,095 B em 22 ms
+  mais 3.000 leituras depois da foto -> DBSIZE = 8,000
+  kill -9 -> exited (exit 137)
+    Loading RDB produced by version 8.2.11
+    DB loaded from disk: 0.020 seconds
+  DBSIZE depois = 5,000  ·  perdidas = 3,000
+  » Sem AOF, a durabilidade é a da última foto: tudo o que mudou depois do SAVE se perdeu.

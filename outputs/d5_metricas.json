@@ -1,0 +1,43 @@
+{
+  "fonte": "série sintética determinística (perfil A320, semente 320)",
+  "M": {
+    "logico": 586921,
+    "ram": 1214656,
+    "soma_memory_usage": 981120,
+    "aof": 1208904,
+    "rdb": 806015,
+    "n": 8760,
+    "amp_ram": 2.0695391713705935,
+    "amp_aof": 2.059738874567446,
+    "amp_rdb": 1.3732938504500605
+  },
+  "U_rdb_write_bytes": 806912,
+  "U": {
+    "everysec": {
+      "n": 3000,
+      "aof_por_update": 65.0,
+      "write_bytes_por_update": 66.90133333333333,
+      "syscw_por_update": 1.9616666666666667,
+      "ops_por_s": 7354.901158508786,
+      "lat_ms": 0.13596375783284503
+    },
+    "always": {
+      "n": 3000,
+      "aof_por_update": 65.0,
+      "write_bytes_por_update": 4160.170666666667,
+      "syscw_por_update": 2.002,
+      "ops_por_s": 275.30576043973616,
+      "lat_ms": 3.632325013478597
+    }
+  },
+  "U_rdb": {
+    "rdb": 806015,
+    "cow": 745472
+  },
+  "R": {
+    "read_bytes": 0,
+    "usec_por_hget": 1.48,
+    "p50_ms": 0.086078000094858,
+    "p99_ms": 0.3935139998247905
+  }
+}

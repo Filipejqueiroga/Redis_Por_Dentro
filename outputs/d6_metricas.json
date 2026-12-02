@@ -1,0 +1,20 @@
+{
+  "ts": {
+    "amostras": 8760,
+    "memoria": 63064,
+    "b_por_amostra": 7.199086757990868,
+    "chunks": 13,
+    "compressao": 2.2225041227958897
+  },
+  "imediato": {
+    "visiveis": 1000,
+    "n": 1000
+  },
+  "duplicate_policy": {
+    "BLOCK": "27.9",
+    "LAST": "28.4",
+    "MAX": "28.4",
+    "MIN": "27.9",
+    "FIRST": "27.9"
+  }
+}

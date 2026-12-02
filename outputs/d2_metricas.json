@@ -1,0 +1,16 @@
+{
+  "kill9_aof": {
+    "antes": 6501,
+    "depois": 6501,
+    "perdidas": 0
+  },
+  "aof_truncado": {
+    "antes": 6502,
+    "depois": 6501
+  },
+  "kill9_rdb": {
+    "antes": 8000,
+    "depois": 5000,
+    "perdidas": 3000
+  }
+}

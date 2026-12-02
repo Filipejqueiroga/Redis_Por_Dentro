@@ -1,0 +1,57 @@
+==============================================================================
+D5 — Posição RUM: medindo as amplificações de leitura, escrita e memória
+Executado em 2026-12-02 13:47:31 UTC · Redis 8.2.11
+==============================================================================
+  Dados: série sintética determinística (perfil A320, semente 320)
+
+--- M. Amplificação de espaço: 8.760 leituras como HASH -----------------------
+  uma leitura: chave 'inmet:A320:2026-01-01T00' + {'estacao': 'A320', 'ts': '2026-01-01T00:00', 'temp': '26.8', 'umid': '79'}
+  bytes lógicos (chave + campos + valores) = 586,921 B (67.0 B/leitura)
+
+  medida                                     bytes  B/leitura  ÷ lógico
+  RAM: Δ used_memory                     1,214,656      138.7     2.07x
+  RAM: Σ MEMORY USAGE                      981,120      112.0     1.67x
+  disco: AOF (comandos RESP)             1,208,904      138.0     2.06x
+  disco: RDB (snapshot, LZF)               806,015       92.0     1.37x
+  » Cada leitura de ~67 B lógicos custa ~139 B de RAM: entrada no dicionário
+  » global (dictEntry), robj, SDS da chave, listpack e o arredondamento do jemalloc.
+  » Disco não é o problema: o RDB é compacto. O preço do Redis é a RAM.
+
+--- U. Amplificação de escrita: bytes gravados por update de 4 B ('28.4') -----
+  /proc/1/io do redis-server lido via docker exec (write_bytes = bytes enviados ao
+  armazenamento; wchar = bytes passados a write(), inclui respostas de rede)
+
+  appendfsync  updates  AOF B/upd  disco B/upd  amplif.  syscalls/upd    ops/s  lat. ms
+  everysec       3,000       65.0         66.9      17x          1.96    7,355    0.136
+  always         3,000       65.0       4160.2    1040x          2.00      275    3.632
+
+  um HSET no AOF = 65 B de RESP para mudar 4 B de valor (16x só pelo formato do log)
+
+--- U2. Snapshot: uma alteração custa o dataset inteiro -----------------------
+  BGSAVE depois de mudar 1 campo: dump.rdb = 806,015 B (201,504x os 4 B alterados)
+  quem grava é o processo filho do fork; ao recolhê-lo, o kernel soma o I/O dele ao
+  /proc/1/io do pai: Δwrite_bytes = 806,912 B ≈ tamanho do RDB
+  rdb_last_cow_size = 745,472 B (páginas copiadas por copy-on-write durante o fork)
+  » Com everysec, o Redis agrupa as escritas de ~1 s numa única ida ao disco: o custo físico por
+  » update fica pequeno. Com always, cada update força fsync de pelo menos uma página
+  » (4 KiB), uma amplificação de ~1000x, e a vazão despenca. O U do Redis é baixo
+  » porque o dado vive na RAM e o disco só recebe um log sequencial.
+
+--- R. Leitura: quanto disco uma consulta toca? -------------------------------
+  5.000 HGET aleatórios em 8.760 chaves
+  Δ read_bytes (disco) = 0 B  ·  Δ rchar = 277,247 B (bytes lidos do socket)
+  tempo no servidor (INFO commandstats) = 1.48 µs/HGET
+  ida e volta no cliente: p50 = 0.086 ms · p99 = 0.394 ms
+  caminho da leitura: hash da chave -> bucket do dict -> robj -> listpack (≤ 4 campos)
+  » Zero bytes lidos do disco: uma leitura é uma busca num dicionário em RAM mais uma varredura
+  » linear de poucos bytes no listpack. O tempo de servidor é de ~1 µs; o resto é rede.
+
+--- Posição no triângulo RUM --------------------------------------------------
+  R (leitura)  : 0 B de disco por consulta, 1.48 µs no servidor  -> mínimo
+  U (escrita)  : 65 B de log sequencial por update (everysec, 67 B físicos)  -> baixo
+  M (memória)  : 2.1x os bytes lógicos, e 100% do dataset precisa caber na RAM  -> alto
+  » O Redis otimiza R e U e paga em M, a mesma posição que a aula atribui a ele. A conjectura
+  » RUM aparece no próprio Redis: o listpack economiza M (14 B/campo) trocando por R e U
+  » (varredura linear, realocação a cada escrita), e por isso só vale até 128 campos. Acima disso
+  » o hashtable compra R e U com ~4x mais memória (D1, seção 4).
+  figura salva em outputs/rum_redis.png

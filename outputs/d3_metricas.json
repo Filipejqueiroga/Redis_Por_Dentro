@@ -1,0 +1,15 @@
+{
+  "corrida": {
+    "HGET + HSET (no cliente)": 2311,
+    "HINCRBY (no servidor)": 4000
+  },
+  "bloqueio": {
+    "ping_normal": 0.5314350128173828,
+    "voltas": 9923870,
+    "ping_durante": 1204.019546508789
+  },
+  "aof_rewrite": {
+    "antes": 587,
+    "depois": 326
+  }
+}
