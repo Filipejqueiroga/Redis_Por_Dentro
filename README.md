@@ -88,5 +88,6 @@ O portal do INMET não permite download automatizado. Por isso, por padrão, `sc
 
 ## Observações
 
+- O Redis não tem senha, então a porta 6379 é publicada **só no loopback** (`127.0.0.1`). Ele fica fora do alcance da rede, e o runner fala com os servidores pela rede interna do Compose. O `redis-rdb` não publica porta nenhuma.
 - `enable-debug-command yes` e `protected-mode no` são escolhas **de laboratório**, para usar `DEBUG RELOAD`, `DEBUG SET-ACTIVE-EXPIRE` e acesso entre contêineres. Não use essa configuração em produção.
 - Tempos, latências e as porcentagens da eviction variam entre execuções. Os tamanhos em bytes (listpack, AOF por comando, RDB) são determinísticos.

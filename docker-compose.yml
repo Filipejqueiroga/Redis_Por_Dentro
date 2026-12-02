@@ -10,7 +10,9 @@ services:
       - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
       - redis-data:/data
     ports:
-      - "6379:6379"
+      # só no loopback: o runner usa a rede interna do Compose; esta porta serve
+      # apenas para inspecionar com um redis-cli local, sem expor o Redis na rede.
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
