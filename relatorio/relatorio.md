@@ -1,12 +1,17 @@
 ---
 title: "Redis por dentro: estrutura, durabilidade, concorrência, limpeza, RUM e séries temporais"
 subtitle: "GDCOC0098 · Big Data — Exercício 12: seu data engine por dentro"
-author: "Filipe Queiroga"
+author: "Filipe Juscelino Queiroga Lacerda"
 date: "Dezembro de 2026"
 lang: pt-BR
 geometry: margin=2.2cm
 fontsize: 10pt
 ---
+
+**Aluno:** Filipe Juscelino Queiroga Lacerda · **Matrícula:** 20240008682  
+**Disciplina:** GDCOC0098 · Big Data (Centro de Informática, UFPB) · **Engine:** Redis 8.2.11  
+**Repositório:** <https://github.com/Filipejqueiroga/Redis_Por_Dentro>  
+**Como reproduzir:** `./run_all.sh` (ou `run_all.ps1`) · saídas completas em `outputs/d1_estrutura.txt` a `outputs/d6_extensao.txt`
 
 # Introdução
 

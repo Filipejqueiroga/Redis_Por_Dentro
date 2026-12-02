@@ -1,6 +1,13 @@
-# Redis por dentro
+# Redis por dentro — Exercício 12 (GDCOC0098 · Big Data)
 
-Exercício 12 da disciplina **GDCOC0098 · Big Data** (UFPB), "Seu data engine por dentro". O engine é o **Redis 8.2**.
+| | |
+|---|---|
+| **Aluno** | Filipe Juscelino Queiroga Lacerda |
+| **Matrícula** | 20240008682 |
+| **Disciplina** | GDCOC0098 · Big Data — Centro de Informática, UFPB |
+| **Engine sorteado** | Redis 8.2 |
+
+Exercício "Seu data engine por dentro".
 
 O repositório mostra, com saídas reais, como os conceitos da aula aparecem dentro do Redis. Os exemplos usam a leitura da estação **A320 (João Pessoa), 12/11/2026 10h, temp = 27.9**.
 
@@ -13,7 +20,13 @@ O repositório mostra, com saídas reais, como os conceitos da aula aparecem den
 | D5 | RUM: amplificação de memória, de escrita (`everysec` vs `always`) e de leitura | `scripts/d5_rum.py` | `outputs/d5_rum.txt`, `outputs/rum_redis.png` |
 | D6 | Extensão: séries temporais (chunks, regras e labels), mais um bônus com o Query Engine | `scripts/d6_extensao.py` | `outputs/d6_extensao.txt` |
 
-O relatório (4–6 páginas) está em [`relatorio/relatorio.pdf`](relatorio/relatorio.pdf), com a fonte em [`relatorio/relatorio.md`](relatorio/relatorio.md).
+## Entregáveis (seção 12 da aula)
+
+| Pedido no enunciado | Onde está |
+|---|---|
+| 1. Repositório reproduzível: `docker-compose.yml` + scripts que executam D1–D6 do zero | [`docker-compose.yml`](docker-compose.yml), [`run_all.sh`](run_all.sh) / [`run_all.ps1`](run_all.ps1), [`scripts/`](scripts/) |
+| 2. Saídas reais de cada demonstração | [`outputs/d1_estrutura.txt`](outputs/d1_estrutura.txt) … [`outputs/d6_extensao.txt`](outputs/d6_extensao.txt), mais [`outputs/ambiente.txt`](outputs/ambiente.txt) e as métricas em `outputs/*.json` |
+| 3. Relatório curto (4–6 páginas) ligando cada evidência ao conceito da aula | [`relatorio/relatorio.pdf`](relatorio/relatorio.pdf) (5 páginas) · versão Markdown: [`relatorio/relatorio.md`](relatorio/relatorio.md) |
 
 ## Como executar
 
