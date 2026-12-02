@@ -1,0 +1,61 @@
+name: redis-por-dentro
+
+services:
+  # Servidor principal: AOF ligado (appendfsync everysec), sem snapshots automáticos.
+  redis:
+    image: redis:8.2.11
+    container_name: rpd-redis
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # Servidor de contraste para o D2: mesmo binário, só com RDB (sem AOF).
+  redis-rdb:
+    image: redis:8.2.11
+    container_name: rpd-redis-rdb
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf", "--appendonly", "no"]
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis-rdb-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  # Executa as demonstrações D1–D6. Usa o socket do Docker para derrubar
+  # o Redis com SIGKILL (D2) e ler /proc/<pid>/io dentro do contêiner (D5).
+  runner:
+    build: ./runner
+    profiles: ["runner"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      redis-rdb:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_RDB_HOST: redis-rdb
+      REDIS_CONTAINER: rpd-redis
+      REDIS_RDB_CONTAINER: rpd-redis-rdb
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./data:/app/data:ro
+      - ./outputs:/app/outputs
+      - redis-data:/redisdata:ro
+      - redis-rdb-data:/redisdata-rdb:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /app
+
+volumes:
+  redis-data:
+  redis-rdb-data:
